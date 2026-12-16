@@ -2,7 +2,7 @@
 # Dependabot bumps this digest; a rebuild (dispatched by scan.yml on a fixable CVE or
 # pending Alpine updates) + `apk upgrade` below pulls fresh, apk-signed Alpine security
 # patches even when the digest is unchanged.
-FROM haproxy:3.4.7-alpine@sha256:b9fe316f718d5015c5cfebd8ca019591f3e44656f61d93cb8b59a1028961e530
+FROM haproxy:3.4.8-alpine@sha256:8aa6458a9d22a8364a2d2ee9ce93de0cc4a2789e3cf63f0b44adc972863724d7
 
 # Pull the latest signed Alpine security patches at build time.
 USER root
