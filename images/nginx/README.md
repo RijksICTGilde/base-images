@@ -21,13 +21,17 @@ docker run -p 8080:8080 my-site
 
 Pin by digest and let Dependabot propose bumps. The current version and digest are on the [package page](https://github.com/RijksICTGilde/base-images/pkgs/container/nginx-base).
 
-**Error pages.** Every error gets a small built-in page in Dutch and English with the status code. It is inline: no files, no external CSS, fonts or scripts, so it also works when your site or the backend is broken. A `404.html` and a `50x.html` in your folder replace it, with the right status. `50x.html` answers `500`, `502`, `503` and `504`, including a proxied backend that is down. Both are only served as error pages: a request for `/404.html` itself is a `404`.
+**Error pages.** Every error gets a small built-in page: a centred box with the message in Dutch and English, a link to `/` and the status code in small print. The HTTP status itself stays `404`, `502` and so on. The page is inline: no files, no external CSS, fonts or scripts, so it also works when your site or the backend is broken. A `404.html` and a `50x.html` in your folder replace it, with the right status. `50x.html` answers `500`, `502`, `503` and `504`, including a proxied backend that is down. Both are only served as error pages: a request for `/404.html` itself is a `404`.
 
-**Single-page apps** (Angular, React, Vue). Add one line to your Dockerfile:
+**Single-page apps** (Angular, React, Vue). Off by default. Set `NGINX_SPA`:
 
-```dockerfile
-RUN ln -s /etc/nginx/snippets/spa.conf /etc/nginx/locations.d/spa.conf
+```yaml
+env:
+  - name: NGINX_SPA
+    value: "true"
 ```
+
+Any value turns it on, except one that looks like off: empty, `0`, `false`, `no`, `off`, `nee`, `uit` (case, spaces and quotes do not matter). It works with `readOnlyRootFilesystem`: the setting is written to `/tmp` at start. To fix it in your image instead, add `RUN ln -s /etc/nginx/snippets/spa.conf /etc/nginx/locations.d/spa.conf` to your Dockerfile.
 
 A missing path whose last segment has no dot, such as `/dashboard/users/5`, then returns `index.html` with `200`, so deep links and reloads work. A missing file such as `/main.abc123.js` or `/assets/logo.png` still returns `404`, so a stale chunk fails visibly instead of arriving as HTML. Real files, dotfiles, `/healthz` and proxied prefixes are not affected. Without the line, a static site answers `404` for missing paths.
 
