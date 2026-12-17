@@ -10,6 +10,9 @@ RUN apk upgrade --no-cache && rm -rf /var/cache/apk/* \
     # Our nginx.conf includes conf.d/*.conf at http scope as an extension point;
     # the upstream default.conf (a second server on 8080) must not be there.
     && rm -f /etc/nginx/conf.d/default.conf \
+    # A 50x.html in the docroot replaces our inline error page, so the
+    # upstream one ("Faithfully yours, nginx") must not be there either.
+    && rm -f /usr/share/nginx/html/50x.html \
     # Second extension point, for locations inside our server block. Same
     # ownership as conf.d so the upstream envsubst templates can target it too.
     && mkdir -p /etc/nginx/locations.d \
