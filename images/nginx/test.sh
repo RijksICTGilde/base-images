@@ -3,13 +3,15 @@
 # the given base image and asserts it actually serves it, with the hardening in
 # place. A second part adds a reverse-proxy location the way a consumer would
 # and asserts that proxying works without weakening the static hardening.
+# A third part builds a single-page app without custom error pages and asserts
+# the index.html fallback and the built-in inline error pages.
 # Usage: test.sh <base-image-ref>
 set -euo pipefail
 
 IMAGE="${1:?usage: test.sh <base-image-ref>}"
 NAME="nginx-test-$$"
 TMP="$(mktemp -d)"
-trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
+trap 'docker rm -f "$NAME" "${NAME}-spa" >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
 
 echo '<html><body>NGINX-BASE-SERVES-OK-7f3a</body></html>' > "$TMP/index.html"
 echo '.marker{content:"CSS-SERVES-OK-9b2c"}' > "$TMP/app.css"
@@ -112,6 +114,14 @@ curl -s "$URL/does-not-exist" | grep -q "CUSTOM-404-PAGE" || { echo "FAIL: custo
 [ "$(code "$URL/down/x")" = "502" ] || { echo "FAIL: dead backend not 502"; exit 1; }
 curl -s "$URL/down/x" | grep -q "CUSTOM-50X-PAGE" || { echo "FAIL: custom 50x.html not used"; exit 1; }
 
+echo "== without the SPA snippet a client-side route is a 404; error pages are not pages =="
+[ "$(code "$URL/dashboard/users/5")" = "404" ] || { echo "FAIL: static site falls back to index.html"; exit 1; }
+[ "$(code "$URL/404.html")" = "404" ]          || { echo "FAIL: /404.html reachable as a page"; exit 1; }
+
+echo "== HTML revalidates, assets are cached immutable =="
+curl -sI "$URL/"        | grep -qi "^cache-control: no-cache" || { echo "FAIL: / not no-cache"; exit 1; }
+curl -sI "$URL/app.css" | grep -qi "^cache-control: public, max-age=31536000, immutable" || { echo "FAIL: asset not immutable"; exit 1; }
+
 echo "== health endpoints answer 200 with a body, not from disk =="
 for path in /healthz /readyz; do
   [ "$(code "$URL$path")" = "200" ] || { echo "FAIL: ${path} not 200"; exit 1; }
@@ -125,5 +135,48 @@ docker logs "$NAME" 2>&1 | grep -q "healthz\|readyz" && { echo "FAIL: probe traf
 
 echo "== nginx version hidden =="
 curl -sI "$URL/" | grep -qi "^server: nginx/" && { echo "FAIL: version exposed"; exit 1; } || true
+
+# Part three: a single-page app with no 404.html or 50x.html of its own.
+mkdir "$TMP/spa"
+echo '<html><body>SPA-INDEX-3d1e</body></html>' > "$TMP/spa/index.html"
+cp "$TMP/down.conf" "$TMP/spa/down.conf"
+cat > "$TMP/spa/Dockerfile" <<EOF
+FROM ${IMAGE}
+COPY index.html /usr/share/nginx/html/index.html
+COPY down.conf /etc/nginx/locations.d/down.conf
+RUN ln -s /etc/nginx/snippets/spa.conf /etc/nginx/locations.d/spa.conf
+EOF
+docker build -t "${NAME}:spa" "$TMP/spa"
+docker run -d --name "${NAME}-spa" -P "${NAME}:spa" >/dev/null
+sleep 2
+SPA="http://localhost:$(docker port "${NAME}-spa" 8080/tcp | head -1 | sed 's/.*://')"
+
+echo "== SPA: a client-side route serves index.html with 200, no-cache =="
+for path in /dashboard /dashboard/users/5 /v1.2/settings; do
+  [ "$(code "$SPA$path")" = "200" ] || { echo "FAIL: ${path} not 200"; exit 1; }
+  curl -s "$SPA$path" | grep -q "SPA-INDEX-3d1e" || { echo "FAIL: ${path} not index.html"; exit 1; }
+done
+curl -sI "$SPA/dashboard" | grep -qi "^cache-control: no-cache" || { echo "FAIL: fallback index.html not no-cache"; exit 1; }
+
+echo "== SPA: a missing file is still a 404, dotfiles and health are untouched =="
+for path in /main.abc123.js /assets/logo.png /data.json /.env; do
+  [ "$(code "$SPA$path")" = "404" ] || { echo "FAIL: ${path} not 404"; exit 1; }
+done
+curl -s "$SPA/healthz" | grep -q "ok" || { echo "FAIL: /healthz shadowed"; exit 1; }
+
+echo "== built-in inline error pages keep the status and the security headers =="
+check_page() { # <expected status> <marker> <curl args...>
+  local want="$1" marker="$2"; shift 2
+  local out; out="$(curl -s -i "$@")"
+  echo "$out" | head -1 | grep -q " $want " || { echo "FAIL: $* not $want"; exit 1; }
+  echo "$out" | grep -q "$marker"           || { echo "FAIL: $* missing '$marker'"; exit 1; }
+  echo "$out" | grep -qi "^content-type: text/html; charset=utf-8" || { echo "FAIL: $* wrong content type"; exit 1; }
+  echo "$out" | grep -qi "^x-content-type-options: nosniff"        || { echo "FAIL: $* lost security headers"; exit 1; }
+}
+check_page 404 "Pagina niet gevonden"              "$SPA/missing.png"
+check_page 405 "Methode niet toegestaan"           -X POST "$SPA/dashboard"
+check_page 502 "Dienst tijdelijk niet beschikbaar" "$SPA/down/x"
+curl -s "$SPA/missing.png" | grep -q "Foutcode 404" || { echo "FAIL: status not on the page"; exit 1; }
+curl -s "$SPA/missing.png" | grep -Eq "<(link|script|img)" && { echo "FAIL: error page loads external resources"; exit 1; } || true
 
 echo "PASS: nginx image serves content, proxies on request, and is hardened"

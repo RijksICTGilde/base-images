@@ -21,9 +21,15 @@ docker run -p 8080:8080 my-site
 
 Pin by digest and let Dependabot propose bumps. The current version and digest are on the [package page](https://github.com/RijksICTGilde/base-images/pkgs/container/nginx-base).
 
-**Error pages.** A `404.html` and a `50x.html` in your folder are used, with the right status. `50x.html` answers `500`, `502`, `503` and `504`, including a proxied backend that is down. Without them nginx shows its built-in pages.
+**Error pages.** Every error gets a small built-in page in Dutch and English with the status code. It is inline: no files, no external CSS, fonts or scripts, so it also works when your site or the backend is broken. A `404.html` and a `50x.html` in your folder replace it, with the right status. `50x.html` answers `500`, `502`, `503` and `504`, including a proxied backend that is down. Both are only served as error pages: a request for `/404.html` itself is a `404`.
 
-**Single-page apps.** A path that is not a file returns `404`, so a client-side route fails on a deep link. Add `error_page 404 =200 /index.html;` in a file under `/etc/nginx/locations.d/`. Every missing path, including a missing asset, then returns `index.html` with `200`. Real files and `/healthz` are not affected.
+**Single-page apps** (Angular, React, Vue). Add one line to your Dockerfile:
+
+```dockerfile
+RUN ln -s /etc/nginx/snippets/spa.conf /etc/nginx/locations.d/spa.conf
+```
+
+A missing path whose last segment has no dot, such as `/dashboard/users/5`, then returns `index.html` with `200`, so deep links and reloads work. A missing file such as `/main.abc123.js` or `/assets/logo.png` still returns `404`, so a stale chunk fails visibly instead of arriving as HTML. Real files, dotfiles, `/healthz` and proxied prefixes are not affected. Without the line, a static site answers `404` for missing paths.
 
 ## What is included
 
@@ -32,7 +38,7 @@ Pin by digest and let Dependabot propose bumps. The current version and digest a
 - **Static content is `GET` and `HEAD` only.** Other methods return `405`. Proxied locations set their own policy.
 - **Dotfiles are never served**, also under a proxied prefix. `.well-known` stays reachable.
 - **`/healthz` and `/readyz`** return `200 ok`, answered by nginx and kept out of the access log. Liveness and readiness are the same check for a static server.
-- **Version hidden** (`server_tokens off`), **gzip** for text types, and **one-year immutable caching** for `js`, `css`, images and fonts.
+- **Version hidden** (`server_tokens off`), **gzip** for text types, and **one-year immutable caching** for `js`, `css`, images and fonts. HTML and other files get `Cache-Control: no-cache`: browsers revalidate (a cheap `304`), so a new deploy is seen at once.
 - **One worker, 1024 connections.** `worker_processes auto` starts one worker per core of the node, which caused OOMKills on large nodes. If you replace `nginx.conf`, keep `worker_processes` fixed.
 - **Port 8080.** No Docker `HEALTHCHECK`: use the Kubernetes probes.
 
