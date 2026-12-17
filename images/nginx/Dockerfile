@@ -21,6 +21,7 @@ RUN apk upgrade --no-cache && rm -rf /var/cache/apk/* \
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY security-headers.conf /etc/nginx/security-headers.conf
 COPY snippets/ /etc/nginx/snippets/
+COPY --chmod=755 40-spa.sh /docker-entrypoint.d/40-spa.sh
 
 # Drop back to the unprivileged uid that the base image ships with.
 USER 101

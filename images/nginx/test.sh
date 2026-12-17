@@ -136,7 +136,8 @@ docker logs "$NAME" 2>&1 | grep -q "healthz\|readyz" && { echo "FAIL: probe traf
 echo "== nginx version hidden =="
 curl -sI "$URL/" | grep -qi "^server: nginx/" && { echo "FAIL: version exposed"; exit 1; } || true
 
-# Part three: a single-page app with no 404.html or 50x.html of its own.
+# Part three: a single-page app with no 404.html or 50x.html of its own,
+# switched on at runtime with NGINX_SPA on a read-only root filesystem.
 mkdir "$TMP/spa"
 echo '<html><body>SPA-INDEX-3d1e</body></html>' > "$TMP/spa/index.html"
 cp "$TMP/down.conf" "$TMP/spa/down.conf"
@@ -144,10 +145,22 @@ cat > "$TMP/spa/Dockerfile" <<EOF
 FROM ${IMAGE}
 COPY index.html /usr/share/nginx/html/index.html
 COPY down.conf /etc/nginx/locations.d/down.conf
-RUN ln -s /etc/nginx/snippets/spa.conf /etc/nginx/locations.d/spa.conf
 EOF
 docker build -t "${NAME}:spa" "$TMP/spa"
-docker run -d --name "${NAME}-spa" -P "${NAME}:spa" >/dev/null
+
+echo "== NGINX_SPA: anything is on unless it looks like off =="
+spa_on() { docker run --rm --read-only --tmpfs /tmp -e "NGINX_SPA=$1" "${NAME}:spa" nginx -T 2>/dev/null | grep -c '^set \$spa_mode on;' || true; }
+for v in true 1 '"true"' ' TRUE ' yes ja; do
+  [ "$(spa_on "$v")" = "1" ] || { echo "FAIL: NGINX_SPA=[$v] did not turn the fallback on"; exit 1; }
+done
+for v in false 0 '"false"' OFF no nee ''; do
+  [ "$(spa_on "$v")" = "0" ] || { echo "FAIL: NGINX_SPA=[$v] turned the fallback on"; exit 1; }
+done
+docker run --rm --entrypoint sh "${NAME}:spa" -c \
+  'ln -s /etc/nginx/snippets/spa.conf /etc/nginx/locations.d/spa.conf && nginx -T 2>/dev/null' \
+  | grep -q '^set \$spa_mode on;' || { echo "FAIL: snippets/spa.conf via locations.d not loaded"; exit 1; }
+
+docker run -d --name "${NAME}-spa" --read-only --tmpfs /tmp -e 'NGINX_SPA="True"' -P "${NAME}:spa" >/dev/null
 sleep 2
 SPA="http://localhost:$(docker port "${NAME}-spa" 8080/tcp | head -1 | sed 's/.*://')"
 
@@ -177,6 +190,7 @@ check_page 404 "Pagina niet gevonden"              "$SPA/missing.png"
 check_page 405 "Methode niet toegestaan"           -X POST "$SPA/dashboard"
 check_page 502 "Dienst tijdelijk niet beschikbaar" "$SPA/down/x"
 curl -s "$SPA/missing.png" | grep -q "Foutcode 404" || { echo "FAIL: status not on the page"; exit 1; }
+curl -s "$SPA/down/x" | grep -q '<a href="/">' || { echo "FAIL: no link to / on the error page"; exit 1; }
 curl -s "$SPA/missing.png" | grep -Eq "<(link|script|img)" && { echo "FAIL: error page loads external resources"; exit 1; } || true
 
 echo "PASS: nginx image serves content, proxies on request, and is hardened"
