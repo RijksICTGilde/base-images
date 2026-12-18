@@ -26,8 +26,11 @@ on:
         type: boolean
         default: false
 
-permissions:
-  contents: read
+# No top-level `permissions:` on purpose. In a called workflow it caps the
+# token: `contents: read` here dropped the caller's `packages: write`, and every
+# publish since 23 Oct 2026 failed with "installation not allowed to Write
+# organization package". The callers (publish.yml, build-verify.yml) grant
+# what each mode needs at job level.
 
 jobs:
   image:
