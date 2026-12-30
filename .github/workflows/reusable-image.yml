@@ -56,6 +56,7 @@ jobs:
             auth.docker.io:443
             production.cloudfront.docker.com:443
             dl-cdn.alpinelinux.org:443
+            cdn.alpinelinux.org:443
             mirror.gcr.io:443
             check.trivy.dev:443
             fulcio.sigstore.dev:443

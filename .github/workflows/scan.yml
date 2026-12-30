@@ -75,6 +75,7 @@ jobs:
             mirror.gcr.io:443
             check.trivy.dev:443
             dl-cdn.alpinelinux.org:443
+            cdn.alpinelinux.org:443
 
       # --- 1. Fixable CRITICAL/HIGH CVEs? (the same gate the build uses) ------
 
